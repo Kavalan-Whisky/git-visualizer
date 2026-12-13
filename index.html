@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git 分支沙盒 Git Visualizer — 互動式 commit graph</title>
+<style>
+:root{--bg:#0f1420;--card:#1a2233;--card2:#222d45;--text:#e8edf7;--muted:#9aa7c2;--accent:#5eead4;--accent2:#fbbf24;--bad:#f87171;--good:#4ade80;--border:#33415e}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--text);line-height:1.55}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:1.55rem}h1 .en{color:var(--accent);font-size:1rem}
+.sub{color:var(--muted);margin:.35em 0 0}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px}
+.card h2{margin:0 0 10px;font-size:1.05rem}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{padding:9px 13px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);cursor:pointer;font-size:.93rem;min-height:44px}
+button:active{transform:scale(.98)}button.primary{background:var(--accent);color:#06251f;border-color:transparent;font-weight:700}
+button.scenario{border-color:var(--accent2);color:var(--accent2)}
+input[type=text],textarea,select{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:1rem}
+#cmd{flex:1;min-width:200px;font-family:ui-monospace,Menlo,Consolas,monospace}
+#graphWrap{overflow:auto;background:#121a2b;border:1px solid var(--border);border-radius:12px}
+#term{background:#0a0f1a;border:1px solid var(--border);border-radius:12px;padding:12px;height:190px;overflow-y:auto;font-family:ui-monospace,Menlo,monospace;font-size:.86rem;white-space:pre-wrap;word-break:break-word}
+#term .cmd{color:var(--accent)}#term .err{color:var(--bad)}#term .ok{color:var(--good)}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.78rem;font-weight:700;margin-right:4px}
+.b-head{background:var(--accent2);color:#3a2a00}.b-branch{background:#2563eb;color:#fff}.b-tag{background:#9333ea;color:#fff}
+table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top}
+.mono{font-family:ui-monospace,monospace}.muted{color:var(--muted)}.note{color:var(--muted);font-size:.9rem}
+code{font-family:ui-monospace,monospace;background:var(--card2);padding:1px 6px;border-radius:6px;color:var(--accent)}
+.st-mod{color:var(--accent2)}.st-staged{color:var(--good)}.st-conflict{color:var(--bad);font-weight:700}
+textarea{width:100%;min-height:90px;font-family:ui-monospace,monospace}
+footer{max-width:1080px;margin:auto;padding:0 16px 34px;color:var(--muted);font-size:.82rem}
+@media(min-width:860px){.grid2{display:grid;grid-template-columns:1.25fr 1fr;gap:14px}.grid2b{display:grid;grid-template-columns:1fr 1fr;gap:14px}}
+</style>
+</head>
+<body>
+<header>
+<h1>🌿 Git 分支沙盒 <span class="en">Git Visualizer</span></h1>
+<p class="sub">在瀏覽器記憶體裡跑的迷你 Git：commit、branch、merge、rebase、reset 都會即時畫在 commit graph 上。打真實的 git 指令，或按按鈕操作。</p>
+</header>
+<main>
+<section class="card">
+<h2>🎓 引導情境（一鍵重演）</h2>
+<div class="row">
+<button class="scenario" data-scenario="feature">情境 A：功能分支合併</button>
+<button class="scenario" data-scenario="conflict">情境 B：合併衝突</button>
+<button class="scenario" data-scenario="rebase">情境 C：rebase 整理歷史</button>
+<button id="btnResetRepo">↺ 重置沙盒</button>
+</div>
+<p class="note" id="scenarioDesc">或直接在下方終端機輸入指令，例如 <code>git checkout -b feature</code>、<code>write app.js console.log(1)</code>、<code>git add .</code>、<code>git commit -m "feat"</code>。</p>
+</section>
+
+<div class="grid2">
+<section class="card">
+<h2>🕸️ Commit Graph <span class="muted" id="headInfo"></span></h2>
+<div id="graphWrap"></div>
+<p class="note">每條彩色泳道（lane）代表一條分支線；圓點是 commit，連線指向 parent。合併 commit 有兩個 parent。</p>
+</section>
+<section class="card">
+<h2>⌨️ 終端機</h2>
+<div id="term" aria-live="polite"></div>
+<form id="cmdForm" class="row" style="margin-top:10px">
+<span class="mono" style="color:var(--accent)">$</span>
+<input type="text" id="cmd" placeholder='git commit -m "訊息"' autocomplete="off" spellcheck="false">
+<button type="submit" class="primary">執行</button>
+</form>
+<p class="note">支援：<code>git status / add / commit -m / branch / checkout (-b) / switch / merge / rebase / reset --soft|--mixed|--hard / tag / log</code>，以及沙盒指令 <code>write 檔名 內容</code>、<code>cat 檔名</code>、<code>ls</code>、<code>help</code>。</p>
+</section>
+</div>
+
+<section class="card">
+<h2>🖱️ 快速操作</h2>
+<div class="row">
+<button id="qEdit">✏️ 修改 README.md</button>
+<button id="qAdd">git add .</button>
+<input type="text" id="commitMsg" placeholder="commit 訊息" style="flex:1;min-width:150px">
+<button id="qCommit" class="primary">git commit</button>
+</div>
+<div class="row" style="margin-top:8px">
+<input type="text" id="branchName" placeholder="新分支名稱" style="flex:1;min-width:130px">
+<button id="qBranch">建立並切換分支</button>
+<select id="branchSelect" aria-label="選擇分支"></select>
+<button id="qCheckout">checkout</button>
+<button id="qMerge">merge 所選分支</button>
+<button id="qRebase">rebase 到所選分支</button>
+</div>
+</section>
+
+<div class="grid2b">
+<section class="card">
+<h2>📂 工作區 / 暫存區狀態</h2>
+<div id="statusPanel"></div>
+<label class="note" for="fileSelect">編輯檔案（工作區）：</label>
+<div class="row"><select id="fileSelect"></select>
+<input type="text" id="newFile" placeholder="新檔名" style="flex:1;min-width:110px">
+<button id="btnNewFile">新增檔案</button></div>
+<textarea id="fileContent" style="margin-top:8px"></textarea>
+<button id="btnSaveFile" class="primary" style="margin-top:8px">💾 寫入工作區</button>
+</section>
+<section class="card">
+<h2>📜 git log / reflog</h2>
+<div id="logPanel"></div>
+<h2 style="margin-top:16px">🪞 Reflog（HEAD 移動紀錄）</h2>
+<div id="reflogPanel" class="mono" style="font-size:.85rem"></div>
+</section>
+</div>
+
+<section class="card">
+<h2>📐 模型範圍（誠實聲明）</h2>
+<p class="note">這是<b>教學用簡化模型</b>，不是真的 Git：檔案內容以整檔字串比對、合併以「檔案」為單位（真 Git 以行為單位做三方合併）、hash 是示意用的短碼、沒有 remote／push／pull、沒有 .git 物件庫、stash、cherry-pick、interactive rebase 等功能。概念（parent 指標、分支只是指向 commit 的標籤、HEAD、fast-forward、merge commit、rebase 重播、reset 移動分支指標）則與真 Git 一致。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途的互動示範，模擬結果不代表真實 Git 的完整行為；操作真實儲存庫前請先備份並查閱官方文件。所有資料僅存在本機瀏覽器記憶體，重新整理即消失，不蒐集任何資料。</p>
+</footer>
+<script>
+'use strict';
+/* ================= In-memory Git model ================= */
+function shortHash(str){
+  let h1=0x811c9dc5,h2=0x01000193;
+  for(let i=0;i<str.length;i++){h1^=str.charCodeAt(i);h1=Math.imul(h1,0x01000193)>>>0;h2=(Math.imul(h2,31)+str.charCodeAt(i))>>>0;}
+  return (h1.toString(16).padStart(8,'0')+h2.toString(16).padStart(8,'0')).slice(0,7);
+}
+function createRepo(){
+  let seq=0;
+  const repo={
+    commits:new Map(),branches:new Map(),tags:new Map(),
+    head:{type:'branch',name:'main'},
+    working:{},index:{},merging:null,rebasing:null,reflog:[],
+  };
+  function headId(){
+    if(repo.head.type==='branch')return repo.branches.get(repo.head.name)||null;
+    return repo.head.id;
+  }
+  function headTree(){const id=headId();return id?repo.commits.get(id).tree:{};}
+  function logReflog(action){
+    const id=headId();
+    repo.reflog.unshift({ref:'HEAD@{'+repo.reflog.length+'}',id,action});
+  }
+  function makeCommit(message,parents,tree,lane){
+    seq++;
+    const hash=shortHash(seq+'|'+message+'|'+parents.join(',')+'|'+JSON.stringify(tree));
+    const c={id:hash,hash,parents:parents.slice(),message,tree:Object.assign({},tree),seq,lane:lane||currentLane()};
+    repo.commits.set(hash,c);
+    return c;
+  }
+  function currentLane(){return repo.head.type==='branch'?repo.head.name:'detached';}
+  function advanceHead(commit,action){
+    if(repo.head.type==='branch')repo.branches.set(repo.head.name,commit.id);
+    else repo.head={type:'commit',id:commit.id};
+    logReflog(action+': '+commit.message);
+  }
+  function ancestors(id){
+    const seen=new Set(),stack=id?[id]:[];
+    while(stack.length){const cur=stack.pop();if(seen.has(cur)||!repo.commits.has(cur))continue;seen.add(cur);stack.push(...repo.commits.get(cur).parents);}
+    return seen;
+  }
+  function mergeBase(a,b){
+    const ancA=ancestors(a);
+    // BFS from b so the first common ancestor is the nearest
+    const seen=new Set(),q=[b];
+    while(q.length){
+      const cur=q.shift();
+      if(seen.has(cur)||!repo.commits.has(cur))continue;
+      seen.add(cur);
+      if(ancA.has(cur))return cur;
+      q.push(...repo.commits.get(cur).parents);
+    }
+    return null;
+  }
+  function resolveRef(ref){
+    if(!ref)throw new Error('缺少參照名稱');
+    if(ref==='HEAD')return headId();
+    const m=ref.match(/^(.+?)~(\d*)$/);
+    if(m){
+      let id=resolveRef(m[1]),n=m[2]===''?1:parseInt(m[2],10);
+      while(n-->0){
+        if(!id||!repo.commits.get(id).parents.length)throw new Error(ref+' 超出歷史範圍');
+        id=repo.commits.get(id).parents[0];
+      }
+      return id;
+    }
+    if(repo.branches.has(ref))return repo.branches.get(ref);
+    if(repo.tags.has(ref))return repo.tags.get(ref);
+    const matches=[...repo.commits.keys()].filter(h=>h.startsWith(ref));
+    if(matches.length===1)return matches[0];
+    if(matches.length>1)throw new Error('hash 前綴「'+ref+'」不唯一');
+    throw new Error('找不到參照：'+ref);
+  }
+  const api={
+    repo,headId,ancestors,mergeBase,resolveRef,
+    writeFile(name,content){repo.working[name]=String(content);return '已寫入 '+name;},
+    readFile(name){if(!(name in repo.working))throw new Error('檔案不存在：'+name);return repo.working[name];},
+    status(){
+      const ht=headTree(),staged=[],modified=[],untracked=[],conflicts=repo.merging?repo.merging.conflicts.slice():[];
+      const names=new Set([...Object.keys(ht),...Object.keys(repo.index),...Object.keys(repo.working)]);
+      for(const n of names){
+        if(repo.index[n]!==ht[n]&&!(n in repo.index&&!(n in ht)&&repo.index[n]===undefined))staged.push(n);
+        if(n in repo.working&&repo.working[n]!==repo.index[n])modified.push(n);
+        if(!(n in repo.index)&&!(n in ht)&&n in repo.working)untracked.push(n);
+      }
+      return{branch:repo.head.type==='branch'?repo.head.name:null,detached:repo.head.type!=='branch',
+        staged,modified,untracked,conflicts,merging:!!repo.merging};
+    },
+    add(name){
+      if(name==='.'||name==='-A'||name==='--all'){
+        repo.index=Object.assign({},repo.working);
+        if(repo.merging)repo.merging.conflicts=[];
+        return '已暫存所有變更';
+      }
+      if(!(name in repo.working))throw new Error('pathspec \''+name+'\' 未符合任何檔案');
+      repo.index[name]=repo.working[name];
+      if(repo.merging)repo.merging.conflicts=repo.merging.conflicts.filter(f=>f!==name);
+      return '已暫存 '+name;
+    },
+    commit(message,opts){
+      opts=opts||{};
+      if(!message)throw new Error('請提供 commit 訊息（-m "訊息"）');
+      if(opts.all)api.add('.');
+      if(repo.merging&&repo.merging.conflicts.length)
+        throw new Error('尚有未解決的衝突檔案：'+repo.merging.conflicts.join(', ')+'（修改後 git add 再 commit）');
+      const ht=headTree();
+      const changed=JSON.stringify(repo.index)!==JSON.stringify(ht);
+      if(!changed&&!repo.merging)throw new Error('沒有可 commit 的變更（先修改檔案並 git add）');
+      const parents=[];
+      const hid=headId();if(hid)parents.push(hid);
+      if(repo.merging)parents.push(repo.merging.otherId);
+      const c=makeCommit(message,parents,repo.index);
+      const wasMerge=!!repo.merging;repo.merging=null;
+      advanceHead(c,wasMerge?'commit (merge)':'commit');
+      return '['+currentLane()+' '+c.hash+'] '+message;
+    },
+    branch(name){
+      if(!name){
+        return [...repo.branches.keys()].map(b=>(repo.head.type==='branch'&&repo.head.name===b?'* ':'  ')+b).join('\n')||'（尚無分支）';
+      }
+      if(repo.branches.has(name))throw new Error('分支 \''+name+'\' 已存在');
+      const hid=headId();if(!hid)throw new Error('尚無任何 commit，無法建立分支');
+      repo.branches.set(name,hid);
+      return '已建立分支 '+name;
+    },
+    checkout(ref,create){
+      if(create){
+        api.branch(ref);
+        repo.head={type:'branch',name:ref};
+        logReflog('checkout: moving to '+ref);
+        return '已建立並切換到新分支 \''+ref+'\'';
+      }
+      if(repo.branches.has(ref)){
+        repo.head={type:'branch',name:ref};
+        const tree=headTree();repo.working=Object.assign({},tree);repo.index=Object.assign({},tree);
+        repo.merging=null;
+        logReflog('checkout: moving to '+ref);
+        return '已切換到分支 \''+ref+'\'';
+      }
+      const id=resolveRef(ref);
+      repo.head={type:'commit',id};
+      const tree=repo.commits.get(id).tree;
+      repo.working=Object.assign({},tree);repo.index=Object.assign({},tree);
+      logReflog('checkout: moving to '+ref);
+      return '注意：detached HEAD 狀態（'+id+'）';
+    },
+    merge(ref){
+      const otherId=resolveRef(ref),hid=headId();
+      if(!hid)throw new Error('尚無任何 commit');
+      if(ancestors(hid).has(otherId))return 'Already up to date.（已是最新）';
+      if(ancestors(otherId).has(hid)){
+        const c=repo.commits.get(otherId);
+        if(repo.head.type==='branch')repo.branches.set(repo.head.name,otherId);
+        else repo.head={type:'commit',id:otherId};
+        repo.working=Object.assign({},c.tree);repo.index=Object.assign({},c.tree);
+        logReflog('merge '+ref+': Fast-forward');
+        return 'Fast-forward 到 '+otherId;
+      }
+      const baseId=mergeBase(hid,otherId);
+      const base=baseId?repo.commits.get(baseId).tree:{};
+      const ours=repo.commits.get(hid).tree,theirs=repo.commits.get(otherId).tree;
+      const merged={},conflicts=[];
+      const names=new Set([...Object.keys(base),...Object.keys(ours),...Object.keys(theirs)]);
+      for(const n of names){
+        if(ours[n]===theirs[n]){if(n in ours)merged[n]=ours[n];}
+        else if(base[n]===ours[n]){if(n in theirs)merged[n]=theirs[n];}
+        else if(base[n]===theirs[n]){if(n in ours)merged[n]=ours[n];}
+        else{
+          conflicts.push(n);
+          merged[n]='<<<<<<< HEAD\n'+(ours[n]||'')+'\n=======\n'+(theirs[n]||'')+'\n>>>>>>> '+ref;
+        }
+      }
+      repo.working=Object.assign({},merged);
+      repo.index=Object.assign({},merged);
+      if(conflicts.length){
+        repo.merging={otherId,otherRef:ref,conflicts:conflicts.slice()};
+        // conflicted files are not staged as resolved
+        for(const n of conflicts)repo.index[n]=ours[n];
+        return 'CONFLICT：'+conflicts.join(', ')+' 發生衝突。請修改檔案後 git add，再 git commit 完成合併。';
+      }
+      const c=makeCommit("Merge branch '"+ref+"'",[hid,otherId],merged);
+      repo.index=Object.assign({},merged);
+      advanceHead(c,'merge '+ref);
+      return 'Merge made by the \'ort\' strategy.（合併 commit '+c.hash+'）';
+    },
+    rebase(ref){
+      const targetId=resolveRef(ref),hid=headId();
+      if(!hid)throw new Error('尚無任何 commit');
+      if(hid===targetId)return '目前已在 '+ref+' 上，無需 rebase';
+      const targetAnc=ancestors(targetId);
+      if(targetAnc.has(hid)){
+        // fast-forward
+        if(repo.head.type==='branch')repo.branches.set(repo.head.name,targetId);
+        else repo.head={type:'commit',id:targetId};
+        const tree=repo.commits.get(targetId).tree;
+        repo.working=Object.assign({},tree);repo.index=Object.assign({},tree);
+        logReflog('rebase (fast-forward) onto '+ref);
+        return 'Fast-forward 到 '+ref;
+      }
+      // collect commits to replay (first-parent chain, oldest first), skipping merges & already-upstream
+      const replay=[];let cur=hid;
+      while(cur&&!targetAnc.has(cur)){
+        const c=repo.commits.get(cur);
+        if(c.parents.length<2)replay.unshift(c);
+        cur=c.parents[0]||null;
+      }
+      let parentId=targetId;
+      let tree=Object.assign({},repo.commits.get(targetId).tree);
+      const replayed=[];
+      for(const c of replay){
+        const parentTree=c.parents.length?repo.commits.get(c.parents[0]).tree:{};
+        const newTree=Object.assign({},tree);
+        const names=new Set([...Object.keys(parentTree),...Object.keys(c.tree)]);
+        for(const n of names){
+          if(c.tree[n]!==parentTree[n]){
+            if(tree[n]!==parentTree[n]&&tree[n]!==c.tree[n])
+              throw new Error('rebase 衝突於 '+n+'（教學模型不支援中途解衝突，請改用 merge 或調整內容）');
+            if(n in c.tree)newTree[n]=c.tree[n];else delete newTree[n];
+          }
+        }
+        const nc=makeCommit(c.message,[parentId],newTree,c.lane);
+        replayed.push(nc);parentId=nc.id;tree=newTree;
+      }
+      if(repo.head.type==='branch')repo.branches.set(repo.head.name,parentId);
+      else repo.head={type:'commit',id:parentId};
+      repo.working=Object.assign({},tree);repo.index=Object.assign({},tree);
+      logReflog('rebase onto '+ref+'（重播 '+replayed.length+' 個 commit）');
+      return 'Successfully rebased and updated '+currentLane()+'（重播 '+replayed.length+' 個 commit，新 HEAD '+parentId+'）';
+    },
+    reset(mode,ref){
+      mode=mode||'mixed';ref=ref||'HEAD';
+      const id=resolveRef(ref);
+      if(repo.head.type==='branch')repo.branches.set(repo.head.name,id);
+      else repo.head={type:'commit',id};
+      const tree=repo.commits.get(id).tree;
+      if(mode==='mixed'||mode==='hard')repo.index=Object.assign({},tree);
+      if(mode==='hard')repo.working=Object.assign({},tree);
+      repo.merging=null;
+      logReflog('reset --'+mode+' to '+ref);
+      return 'HEAD 現在位於 '+id+'（--'+mode+'）';
+    },
+    tag(name){
+      if(!name)return [...repo.tags.keys()].join('\n')||'（尚無標籤）';
+      const hid=headId();if(!hid)throw new Error('尚無任何 commit');
+      if(repo.tags.has(name))throw new Error('標籤 \''+name+'\' 已存在');
+      repo.tags.set(name,hid);
+      return '已建立標籤 '+name+' → '+hid;
+    },
+    log(){
+      const hid=headId();if(!hid)return'（尚無 commit）';
+      const ids=[...ancestors(hid)].map(id=>repo.commits.get(id)).sort((a,b)=>b.seq-a.seq);
+      return ids.map(c=>{
+        const refs=[];
+        for(const[b,id]of repo.branches)if(id===c.id)refs.push(b);
+        for(const[t,id]of repo.tags)if(id===c.id)refs.push('tag: '+t);
+        if(c.id===hid)refs.unshift('HEAD');
+        return c.hash+(refs.length?' ('+refs.join(', ')+')':'')+' '+c.message;
+      }).join('\n');
+    },
+    exec(cmdline){
+      const line=String(cmdline).trim();
+      if(!line)return{ok:true,output:''};
+      const tokens=tokenize(line);
+      try{
+        if(tokens[0]==='write'){
+          if(tokens.length<3)throw new Error('用法：write <檔名> <內容>');
+          return{ok:true,output:api.writeFile(tokens[1],tokens.slice(2).join(' '))};
+        }
+        if(tokens[0]==='cat')return{ok:true,output:api.readFile(tokens[1])};
+        if(tokens[0]==='ls')return{ok:true,output:Object.keys(repo.working).join('\n')||'（工作區是空的）'};
+        if(tokens[0]==='help')return{ok:true,output:'git status | add . | commit -m "訊息" | branch [名稱] | checkout [-b] <分支> | merge <分支> | rebase <分支> | reset --soft|--mixed|--hard [參照] | tag [名稱] | log\nwrite <檔名> <內容> | cat <檔名> | ls'};
+        if(tokens[0]!=='git')throw new Error('未知指令：'+tokens[0]+'（輸入 help 查看支援指令）');
+        const sub=tokens[1],args=tokens.slice(2);
+        switch(sub){
+          case 'status':{
+            const s=api.status();
+            let out='位於分支 '+(s.branch||'（detached HEAD）');
+            if(s.merging)out+='\n合併進行中（衝突：'+(s.conflicts.join(', ')||'已解決，等待 commit')+'）';
+            out+='\n已暫存：'+(s.staged.join(', ')||'（無）');
+            out+='\n未暫存修改：'+(s.modified.join(', ')||'（無）');
+            out+='\n未追蹤：'+(s.untracked.join(', ')||'（無）');
+            return{ok:true,output:out};}
+          case 'add':if(!args[0])throw new Error('用法：git add <檔案|.>');return{ok:true,output:api.add(args[0])};
+          case 'commit':{
+            let msg=null,all=false;
+            for(let i=0;i<args.length;i++){
+              if(args[i]==='-m')msg=args[++i];
+              else if(args[i]==='-a'||args[i]==='-am'||args[i]==='--all'){all=true;if(args[i]==='-am')msg=args[++i];}
+              else if(args[i].startsWith('-m'))msg=args[i].slice(2);
+            }
+            return{ok:true,output:api.commit(msg,{all})};}
+          case 'branch':return{ok:true,output:api.branch(args[0])};
+          case 'checkout':case 'switch':{
+            if(args[0]==='-b'||args[0]==='-c'){
+              if(!args[1])throw new Error('用法：git checkout -b <新分支>');
+              return{ok:true,output:api.checkout(args[1],true)};
+            }
+            if(!args[0])throw new Error('用法：git checkout <分支>');
+            return{ok:true,output:api.checkout(args[0])};}
+          case 'merge':if(!args[0])throw new Error('用法：git merge <分支>');return{ok:true,output:api.merge(args[0])};
+          case 'rebase':if(!args[0])throw new Error('用法：git rebase <分支>');return{ok:true,output:api.rebase(args[0])};
+          case 'reset':{
+            let mode='mixed',ref='HEAD';
+            for(const a of args){
+              if(a==='--soft')mode='soft';
+              else if(a==='--hard')mode='hard';
+              else if(a==='--mixed')mode='mixed';
+              else ref=a;
+            }
+            return{ok:true,output:api.reset(mode,ref)};}
+          case 'tag':return{ok:true,output:api.tag(args[0])};
+          case 'log':return{ok:true,output:api.log()};
+          case 'init':return{ok:true,output:'沙盒儲存庫已初始化（main 分支）'};
+          default:throw new Error('git: \''+(sub||'')+'\' 不是支援的子指令（輸入 help）');
+        }
+      }catch(e){return{ok:false,output:'錯誤：'+e.message};}
+    },
+  };
+  return api;
+}
+function tokenize(line){
+  const out=[];let cur='',q=null;
+  for(let i=0;i<line.length;i++){
+    const ch=line[i];
+    if(q){if(ch===q)q=null;else cur+=ch;}
+    else if(ch==='"'||ch==="'")q=ch;
+    else if(/\s/.test(ch)){if(cur){out.push(cur);cur='';}}
+    else cur+=ch;
+  }
+  if(cur)out.push(cur);
+  return out;
+}
+/* ================= UI ================= */
+const $=id=>document.getElementById(id);
+const LANE_COLORS=['#5eead4','#fbbf24','#f472b6','#60a5fa','#a78bfa','#4ade80','#fb923c','#f87171'];
+let git=createRepo(),editCounter=0;
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function termPrint(text,cls){
+  const t=$('term');
+  const div=document.createElement('div');if(cls)div.className=cls;div.textContent=text;
+  t.appendChild(div);t.scrollTop=t.scrollHeight;
+}
+function runCmd(line){
+  termPrint('$ '+line,'cmd');
+  const r=git.exec(line);
+  if(r.output)termPrint(r.output,r.ok?'':'err');
+  render();
+  return r;
+}
+function seed(){
+  git=createRepo();editCounter=0;
+  $('term').innerHTML='';
+  git.writeFile('README.md','# 我的專案\n這是沙盒的初始檔案。');
+  git.add('.');git.commit('initial commit');
+  termPrint('沙盒已初始化：main 分支、1 個 commit（README.md）。輸入 help 查看指令。','ok');
+  render();
+}
+function laneOrder(){
+  const lanes=[];
+  const commits=[...git.repo.commits.values()].sort((a,b)=>a.seq-b.seq);
+  for(const c of commits)if(!lanes.includes(c.lane))lanes.push(c.lane);
+  for(const b of git.repo.branches.keys())if(!lanes.includes(b))lanes.push(b);
+  return lanes;
+}
+function renderGraph(){
+  const commits=[...git.repo.commits.values()].sort((a,b)=>b.seq-a.seq);
+  const lanes=laneOrder();
+  const rowH=46,laneW=34,left=34,top=30;
+  const labelW=Math.max(180,...commits.map(c=>c.message.length*13+120));
+  const width=left+lanes.length*laneW+labelW,height=top+commits.length*rowH+16;
+  const pos=new Map();
+  commits.forEach((c,i)=>pos.set(c.id,{x:left+lanes.indexOf(c.lane)*laneW,y:top+i*rowH}));
+  let edges='',nodes='';
+  for(const c of commits){
+    const p=pos.get(c.id);
+    c.parents.forEach((pid,pi)=>{
+      const q=pos.get(pid);if(!q)return;
+      const color=LANE_COLORS[lanes.indexOf(pi===0?c.lane:git.repo.commits.get(pid).lane)%LANE_COLORS.length];
+      if(p.x===q.x)edges+='<line x1="'+p.x+'" y1="'+p.y+'" x2="'+q.x+'" y2="'+q.y+'" stroke="'+color+'" stroke-width="2.5"/>';
+      else edges+='<path d="M '+p.x+' '+p.y+' C '+p.x+' '+(p.y+rowH*0.7)+', '+q.x+' '+(q.y-rowH*0.7)+', '+q.x+' '+q.y+'" fill="none" stroke="'+color+'" stroke-width="2.5"/>';
+    });
+  }
+  const hid=git.headId();
+  for(const c of commits){
+    const p=pos.get(c.id),color=LANE_COLORS[lanes.indexOf(c.lane)%LANE_COLORS.length];
+    let labels='';
+    if(c.id===hid)labels+='<tspan fill="#fbbf24" font-weight="bold">HEAD </tspan>';
+    for(const[b,id]of git.repo.branches)if(id===c.id)labels+='<tspan fill="#60a5fa" font-weight="bold">['+esc(b)+'] </tspan>';
+    for(const[t,id]of git.repo.tags)if(id===c.id)labels+='<tspan fill="#c084fc" font-weight="bold">🏷'+esc(t)+' </tspan>';
+    nodes+='<g data-commit="'+c.hash+'"><circle cx="'+p.x+'" cy="'+p.y+'" r="'+(c.id===hid?10:8)+'" fill="#121a2b" stroke="'+color+'" stroke-width="3"/>'
+      +'<text x="'+(left+lanes.length*laneW+8)+'" y="'+(p.y+4)+'" fill="#e8edf7" font-size="13">'+labels
+      +'<tspan fill="#9aa7c2" font-family="monospace">'+c.hash+'</tspan> '+esc(c.message)+'</text></g>';
+  }
+  $('graphWrap').innerHTML=commits.length
+    ?'<svg width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Git commit graph">'+edges+nodes+'</svg>'
+    :'<p class="note" style="padding:12px">尚無 commit</p>';
+  $('headInfo').textContent='— HEAD → '+(git.repo.head.type==='branch'?git.repo.head.name:'detached '+hid);
+}
+function renderStatus(){
+  const s=git.status();
+  const names=new Set([...Object.keys(git.repo.working),...Object.keys(git.repo.index)]);
+  let html='<table><tr><th>檔案</th><th>狀態</th></tr>';
+  if(!names.size)html+='<tr><td colspan="2" class="muted">（沒有檔案）</td></tr>';
+  for(const n of [...names].sort()){
+    let st='<span class="muted">乾淨</span>';
+    if(s.conflicts.includes(n))st='<span class="st-conflict">⚠️ 衝突</span>';
+    else if(s.staged.includes(n)&&s.modified.includes(n))st='<span class="st-staged">已暫存</span> + <span class="st-mod">又有修改</span>';
+    else if(s.staged.includes(n))st='<span class="st-staged">已暫存（staged）</span>';
+    else if(s.untracked.includes(n))st='<span class="st-mod">未追蹤（untracked）</span>';
+    else if(s.modified.includes(n))st='<span class="st-mod">已修改未暫存</span>';
+    html+='<tr><td class="mono">'+esc(n)+'</td><td>'+st+'</td></tr>';
+  }
+  html+='</table>';
+  if(s.merging)html+='<p class="st-conflict">合併進行中：解決衝突 → git add → git commit</p>';
+  $('statusPanel').innerHTML=html;
+  const sel=$('fileSelect'),cur=sel.value;
+  sel.innerHTML=[...names].sort().map(n=>'<option>'+esc(n)+'</option>').join('');
+  if([...names].includes(cur))sel.value=cur;
+  if(sel.value&&document.activeElement!==$('fileContent'))
+    $('fileContent').value=git.repo.working[sel.value]||'';
+  const bs=$('branchSelect'),bcur=bs.value;
+  bs.innerHTML=[...git.repo.branches.keys()].map(b=>'<option>'+esc(b)+'</option>').join('');
+  if(git.repo.branches.has(bcur))bs.value=bcur;
+}
+function renderLog(){
+  $('logPanel').innerHTML='<pre class="mono" style="white-space:pre-wrap;font-size:.86rem;margin:0">'+esc(git.log())+'</pre>';
+  $('reflogPanel').innerHTML=git.repo.reflog.slice(0,10)
+    .map(r=>esc(r.ref)+' '+esc(r.id||'—')+' '+esc(r.action)).join('<br>')||'<span class="muted">（空）</span>';
+}
+function render(){renderGraph();renderStatus();renderLog();}
+const SCENARIOS={
+  feature:{desc:'情境 A：從 main 開 feature 分支做兩個 commit，期間 main 也前進一個 commit，最後 merge 回 main（產生 merge commit）。',
+    cmds:['git checkout -b feature','write feature.js 功能：登入頁面','git add .','git commit -m "feat: 登入頁面"','write feature.js 功能：登入頁面 + 表單驗證','git add .','git commit -m "feat: 表單驗證"','git checkout main','write README.md # 我的專案（main 更新）','git add .','git commit -m "docs: 更新 README"','git merge feature','git log']},
+  conflict:{desc:'情境 B：兩個分支改了同一個檔案的不同內容，merge 時發生衝突。請在下方編輯 config.txt 解掉衝突標記，再 git add . 與 git commit 完成合併。',
+    cmds:['write config.txt theme=light','git add .','git commit -m "add config"','git checkout -b dark-mode','write config.txt theme=dark','git add .','git commit -m "dark theme"','git checkout main','write config.txt theme=blue','git add .','git commit -m "blue theme"','git merge dark-mode','git status']},
+  rebase:{desc:'情境 C：feature 分支落後 main 兩個 commit，用 rebase 把 feature 的 commit 重播到 main 最新點之上，歷史變成一條直線（注意 hash 會改變）。',
+    cmds:['git checkout -b feature','write feature.js 功能 A','git add .','git commit -m "feat A"','git checkout main','write main.js 主線更新 1','git add .','git commit -m "main 更新 1"','write main.js 主線更新 2','git add .','git commit -m "main 更新 2"','git checkout feature','git rebase main','git log']},
+};
+function runScenario(name){
+  const sc=SCENARIOS[name];if(!sc)return;
+  seed();
+  $('scenarioDesc').textContent=sc.desc;
+  termPrint('▶ '+sc.desc,'ok');
+  for(const c of sc.cmds)runCmd(c);
+}
+document.querySelectorAll('[data-scenario]').forEach(b=>b.addEventListener('click',()=>runScenario(b.dataset.scenario)));
+$('btnResetRepo').addEventListener('click',seed);
+$('cmdForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const v=$('cmd').value;if(!v.trim())return;
+  $('cmd').value='';runCmd(v);
+});
+$('qEdit').addEventListener('click',()=>{
+  editCounter++;
+  const cur=git.repo.working['README.md']||'# 我的專案';
+  git.writeFile('README.md',cur+'\n第 '+editCounter+' 次修改');
+  termPrint('✏️ 已修改 README.md（第 '+editCounter+' 次，尚未暫存）');render();
+});
+$('qAdd').addEventListener('click',()=>runCmd('git add .'));
+$('qCommit').addEventListener('click',()=>{
+  const msg=$('commitMsg').value.trim()||('commit '+(git.repo.commits.size+1));
+  $('commitMsg').value='';
+  runCmd('git commit -m "'+msg.replace(/"/g,'')+'"');
+});
+$('qBranch').addEventListener('click',()=>{
+  const name=$('branchName').value.trim();
+  if(!name){termPrint('請先輸入新分支名稱','err');return;}
+  $('branchName').value='';runCmd('git checkout -b '+name);
+});
+$('qCheckout').addEventListener('click',()=>runCmd('git checkout '+$('branchSelect').value));
+$('qMerge').addEventListener('click',()=>runCmd('git merge '+$('branchSelect').value));
+$('qRebase').addEventListener('click',()=>runCmd('git rebase '+$('branchSelect').value));
+$('fileSelect').addEventListener('change',()=>{$('fileContent').value=git.repo.working[$('fileSelect').value]||'';});
+$('btnSaveFile').addEventListener('click',()=>{
+  const name=$('fileSelect').value;if(!name)return;
+  git.writeFile(name,$('fileContent').value);
+  termPrint('💾 已寫入工作區：'+name);render();
+});
+$('btnNewFile').addEventListener('click',()=>{
+  const name=$('newFile').value.trim();if(!name)return;
+  $('newFile').value='';
+  git.writeFile(name,'');render();$('fileSelect').value=name;$('fileContent').value='';
+  termPrint('已新增檔案：'+name);
+});
+seed();
+window.__app={createRepo,tokenize,shortHash,SCENARIOS,runScenario,runCmd,
+  get git(){return git;},seed};
+</script>
+</body>
+</html>
